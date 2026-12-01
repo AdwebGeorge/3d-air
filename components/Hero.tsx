@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import dynamic from "next/dynamic";
 import * as m from "framer-motion/m";
 import {
   useAnimationFrame,
@@ -18,15 +17,18 @@ import { ArrowIcon, PhoneIcon } from "./Icons";
 import Stars from "./Stars";
 import TiltCard from "./TiltCard";
 
-const AirParticles = dynamic(() => import("./AirParticles"), { ssr: false });
-
 /* Where the fan sits inside the logo artwork (measured from the 1000 x 754 source file). */
 const FAN = { left: "35.3%", top: "14.589%", width: "27.8%" };
 
 /**
  * "From heat to comfort": the scene is pinned for one extra screen of scrolling.
- * Scroll progress 0 -> 1 fades the heat haze out and the cool air in, drops the
- * thermostat from 98 to 72, and spins the logo's fan up. Only opacity and transforms change.
+ * A looping video of a running condenser sits at the back. Over it, scroll progress 0 -> 1
+ * fades the heat haze out and the cool air in, drops the thermostat from 98 to 72, and spins
+ * the logo's fan up. Only opacity and transforms change.
+ *
+ * The video never blocks first paint: a small poster image shows immediately, and the video
+ * file (public/hero) is fetched once the page is idle. It is skipped for reduced-motion and
+ * data-saver visitors, and paused whenever the hero is off screen.
  */
 export default function Hero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -35,8 +37,9 @@ export default function Hero() {
   const statusRef = useRef<HTMLSpanElement>(null);
   const angle = useRef(0);
   const onScreen = useRef(true);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const reduce = useReducedMotion();
-  const [particles, setParticles] = useState(false);
+  const [videoOn, setVideoOn] = useState(false);
 
   const { scrollYProgress } = useScroll({ target: sectionRef, offset: ["start start", "end end"] });
   const { scrollY } = useScroll();
@@ -46,6 +49,7 @@ export default function Hero() {
   const cool = useTransform(scrollYProgress, [0.08, 0.9], [0, 1]);
   const temp = useTransform(scrollYProgress, [0, 0.88], [98, 72]);
   const hazeY = useTransform(scrollYProgress, [0, 1], [0, -90]);
+  const videoY = useTransform(scrollYProgress, [0, 1], [0, 36]);
   const logoY = useTransform(scrollYProgress, [0, 1], [0, -28]);
   const hintOpacity = useTransform(scrollYProgress, [0, 0.12], [1, 0]);
 
@@ -63,58 +67,95 @@ export default function Hero() {
     fanRef.current.style.transform = `rotate(${angle.current.toFixed(2)}deg)`;
   });
 
+  // The condenser in the video turns lazily in the heat and comes up to speed as the scene cools.
+  useMotionValueEvent(scrollYProgress, "change", (p) => {
+    const video = videoRef.current;
+    if (!video || !video.currentSrc) return;
+    const rate = 0.5 + Math.min(Math.max(p, 0), 1) * 0.7;
+    if (Math.abs(video.playbackRate - rate) > 0.05) video.playbackRate = rate;
+  });
+
   useEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => (onScreen.current = e.isIntersecting));
+    const io = new IntersectionObserver(([e]) => {
+      onScreen.current = e.isIntersecting;
+      const video = videoRef.current;
+      if (!video || !video.currentSrc) return;
+      if (e.isIntersecting) video.play().catch(() => {});
+      else video.pause();
+    });
     io.observe(el);
     return () => io.disconnect();
   }, []);
 
-  // Particles are decoration: start them only once the page is idle.
+  // Fetch the video only after the page is idle, with the smaller portrait cut on phones.
   useEffect(() => {
-    if (reduce) return;
+    const video = videoRef.current;
+    if (!video || reduce) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1200));
     const cancel = window.cancelIdleCallback ?? window.clearTimeout;
-    const id = idle(() => setParticles(true), { timeout: 2500 });
+    const id = idle(
+      () => {
+        video.src = window.matchMedia("(max-width: 767px)").matches ? "/hero/hero-mobile.mp4" : "/hero/hero-desktop.mp4";
+        video.playbackRate = 0.5;
+        video.play().catch(() => {}); // autoplay refused (e.g. low power mode): the poster stays
+      },
+      { timeout: 2500 },
+    );
     return () => cancel(id);
   }, [reduce]);
 
   return (
     <section ref={sectionRef} className="relative h-[165svh] lg:h-[210svh]" aria-label="3-D Air heating and air, Manvel, Texas">
       <div className="sticky top-0 h-svh overflow-hidden">
-        {/* --- scene: hot layer, cool layer, air --- */}
+        {/* --- scene: video, scrim, hot layer, cool layer --- */}
         <div aria-hidden className="absolute inset-0 bg-ink-950" />
+        <m.div aria-hidden style={{ y: videoY }} className="absolute -inset-y-10 inset-x-0 will-change-transform">
+          <picture>
+            <source media="(max-width: 767px)" srcSet="/hero/poster-mobile.webp" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/hero/poster-desktop.webp" alt="" fetchPriority="high" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+          </picture>
+          <video
+            ref={videoRef}
+            muted
+            loop
+            playsInline
+            preload="none"
+            tabIndex={-1}
+            disablePictureInPicture
+            onPlaying={() => setVideoOn(true)}
+            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ease-air ${videoOn ? "opacity-100" : "opacity-0"}`}
+          />
+        </m.div>
+        {/* scrim: keeps the headline readable over bright footage; heavier on the text side on desktop */}
+        <div aria-hidden className="absolute inset-0 bg-ink-950/70 lg:hidden" />
+        <div aria-hidden className="absolute inset-0 hidden lg:block" style={{ background: "linear-gradient(90deg, rgb(4 9 22 / 0.88) 0%, rgb(4 9 22 / 0.7) 45%, rgb(4 9 22 / 0.5) 100%)" }} />
+
         <m.div aria-hidden style={{ opacity: hot, y: hazeY }} className="absolute -inset-y-24 inset-x-0 will-change-[opacity,transform]">
           <div
             className="absolute inset-0"
             style={{
               background:
-                "radial-gradient(120% 80% at 85% 100%, rgb(234 64 57 / 0.85), transparent 64%), radial-gradient(100% 75% at 0% 95%, rgb(241 133 61 / 0.7), transparent 62%), radial-gradient(60% 55% at 72% 42%, rgb(248 173 48 / 0.3), transparent 70%), linear-gradient(180deg, rgb(234 64 57 / 0.2), rgb(237 94 60 / 0.46))",
+                "radial-gradient(120% 80% at 85% 100%, rgb(234 64 57 / 0.8), transparent 64%), radial-gradient(100% 75% at 0% 95%, rgb(241 133 61 / 0.62), transparent 62%), radial-gradient(60% 55% at 72% 42%, rgb(248 173 48 / 0.26), transparent 70%), linear-gradient(180deg, rgb(234 64 57 / 0.3), rgb(237 94 60 / 0.48))",
             }}
           />
-          <div className="haze -bottom-[25%] -left-[15%] h-[75vmax] w-[75vmax]" style={{ background: "radial-gradient(closest-side, rgb(248 173 48 / 0.5), transparent)" }} />
-          <div className="haze -right-[20%] top-0 h-[65vmax] w-[65vmax]" style={{ background: "radial-gradient(closest-side, rgb(234 64 57 / 0.55), transparent)", animationDelay: "-7s" }} />
+          <div className="haze -bottom-[25%] -left-[15%] h-[75vmax] w-[75vmax]" style={{ background: "radial-gradient(closest-side, rgb(248 173 48 / 0.42), transparent)" }} />
+          <div className="haze -right-[20%] top-0 h-[65vmax] w-[65vmax]" style={{ background: "radial-gradient(closest-side, rgb(234 64 57 / 0.5), transparent)", animationDelay: "-7s" }} />
         </m.div>
         <m.div aria-hidden style={{ opacity: cool }} className="absolute inset-0 will-change-[opacity]">
           <div
             className="absolute inset-0"
             style={{
               background:
-                "radial-gradient(115% 80% at 88% 18%, rgb(2 110 183 / 0.62), transparent 62%), radial-gradient(90% 70% at 0% 100%, rgb(70 161 215 / 0.3), transparent 60%)",
-            }}
-          />
-          <div
-            className="absolute inset-0 opacity-70"
-            style={{
-              background: "repeating-linear-gradient(0deg, rgb(147 202 234 / 0.07) 0 1px, transparent 1px 9px)",
-              maskImage: "linear-gradient(90deg, transparent, #000 55%)",
-              WebkitMaskImage: "linear-gradient(90deg, transparent, #000 55%)",
+                "radial-gradient(115% 80% at 88% 18%, rgb(2 110 183 / 0.6), transparent 62%), radial-gradient(90% 70% at 0% 100%, rgb(70 161 215 / 0.3), transparent 60%), linear-gradient(180deg, rgb(2 110 183 / 0.3), rgb(2 110 183 / 0.22))",
             }}
           />
         </m.div>
         <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgb(4 9 22 / 0.6) 0%, transparent 22%, transparent 68%, rgb(4 9 22 / 0.95) 100%)" }} />
-        {particles && <AirParticles progress={scrollYProgress} />}
 
         {/* --- content --- */}
         <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-center px-4 pt-16 pb-[5.25rem] lg:px-8 lg:pb-6">

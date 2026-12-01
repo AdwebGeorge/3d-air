@@ -69,6 +69,7 @@ Placeholders show a blue **PLACEHOLDER** tag or a striped box. Nothing here is s
 | Wells Fargo application link | Home, financing "Apply" button | The real application URL (the button currently goes nowhere) |
 | [Neighborhood 1] to [Neighborhood 5] | City page intro | Manvel neighborhood names |
 | Photo: a finished install at a Manvel home | `/residential` | Real photo |
+| Hero background video (stock clip) | Home, hero | Footage of a real 3-D Air install, if they have it |
 | Commercial copy and photo | `/commercial` | Kinds of buildings and equipment they work on, plus a job photo |
 | Industrial copy and photo | `/industrial` | Kinds of facilities and systems they work on, plus a job photo |
 
@@ -98,7 +99,7 @@ Also not real yet:
 | `ServiceTemplate` | Service page: symptoms, three-step visit, review, FAQs, sticky estimate form |
 | `CityTemplate` | City page: local intro, neighborhood placeholders, reviews, service list, FAQ, map |
 | `SegmentTemplate` | Residential, Commercial and Industrial landing pages |
-| `Hero`, `AirParticles` | Heat-to-cool scene, spinning logo fan, airflow canvas |
+| `Hero` | Heat-to-cool scene over a looping background video, with the spinning logo fan |
 | `HouseCutaway` (via `LazyHouse`) | Isometric house with six service hotspots and scroll-driven airflow |
 | `Confirm`, `Placeholder` | The CONFIRM tag and the labeled stand-ins |
 | `TiltCard`, `Reveal` | Cursor tilt and scroll-in motion |
@@ -111,6 +112,7 @@ To add a service or city page, copy the object in `lib/content.tsx`, change the 
 - **Palette** is sampled from the logo: orange-red `#ed5e3c` and red `#ea4039` for heat, blue `#026eb7` and `#46a1d7` for cool, on deep navy `#040916`. Orange is used only for actions (call and estimate buttons).
 - **Type:** Big Shoulders for headlines, Instrument Sans for body, both self-hosted through `next/font`.
 - **The logo's fan really spins.** `public/brand/logo-base.png` is the original logo with the fan removed and the artwork behind it rebuilt; `public/brand/fan.png` is the fan on its own, rotated around its hub. `public/brand/logo.png` is the untouched original.
-- **Motion** uses transforms and opacity. The hero's heat and cool layers are tied to scroll position; the fan speeds up with scroll velocity; particles lean toward the cursor on desktop and drop to a handful on phones.
-- **Reduced motion:** with "reduce motion" turned on, the fan, particles, haze drift, count-up and airflow stop. The colour change from hot to cool still follows the scroll.
-- **Loading:** the particle canvas starts after the page is idle, and the house cutaway's code is fetched only when the visitor scrolls near it.
+- **Hero video:** a looping clip of a running condenser plays behind the hero, with the heat and cool layers on top. The served files are in `public/hero` (about 400 KB for desktop, 340 KB for a portrait cut on phones, plus poster frames). They were encoded from the 4K original, `public/brand/17681995_3840_2160_24fps.mp4`, which the site does not load. It is a stock clip: ask the owners for footage of one of their own installs.
+- **Motion** uses transforms and opacity. The hero's heat and cool layers are tied to scroll position; the logo's fan speeds up with scroll velocity, and the video plays slower in the heat and faster once the scene cools.
+- **Reduced motion:** with "reduce motion" turned on, the video is not loaded (the poster frame shows), and the fan, haze drift, count-up and airflow stop. The colour change from hot to cool still follows the scroll.
+- **Loading:** the hero shows a small poster image first and fetches the video once the page is idle (never for data-saver visitors). The house cutaway's code is fetched only when the visitor scrolls near it.
